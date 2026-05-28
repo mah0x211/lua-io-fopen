@@ -20,14 +20,16 @@
  *  DEALINGS IN THE SOFTWARE.
  *
  */
+// depend
+#include "lauxhlib.h"
+#include "lua_errno.h"
+// lua
+#include <lauxlib.h>
+// system
 #include <errno.h>
 #include <stdio.h>
-#include <string.h>
 #include <sys/stat.h>
-#include <sys/types.h>
 #include <unistd.h>
-// lua
-#include <lua_errno.h>
 
 static inline FILE *fd2fp(int fd, const char *mode)
 {
@@ -71,16 +73,16 @@ static inline int swap_fp(lua_State *L, FILE *fp)
 static int REF_IO_TMPFILE = LUA_NOREF;
 
 #define MKSTEMP_LUA(L)                                                         \
- do {                                                                          \
-  lua_settop((L), 0);                                                          \
-  lauxh_pushref((L), REF_IO_TMPFILE);                                          \
-  lua_call((L), 0, LUA_MULTRET);                                               \
-  if (lua_gettop((L)) != 1) {                                                  \
-   lua_pushnil((L));                                                           \
-   lua_errno_new((L), errno, "fopen");                                         \
-   return 2;                                                                   \
-  }                                                                            \
- } while (0)
+    do {                                                                       \
+        lua_settop((L), 0);                                                    \
+        lauxh_pushref((L), REF_IO_TMPFILE);                                    \
+        lua_call((L), 0, LUA_MULTRET);                                         \
+        if (lua_gettop((L)) != 1) {                                            \
+            lua_pushnil((L));                                                  \
+            lua_errno_new((L), errno, "fopen");                                \
+            return 2;                                                          \
+        }                                                                      \
+    } while (0)
 
 static inline int isfile(int fd)
 {
