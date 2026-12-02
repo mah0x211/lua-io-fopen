@@ -175,6 +175,61 @@ function testcase.reload_preserves_tmpfile_for_existing_functions()
     assert.equal(table.concat(calls, ','), 'first,second,first,second')
 end
 
+function testcase.closes_tmpfile_when_open_fails()
+    local tmpfile = io.tmpfile
+    local source = assert(tmpfile())
+    local temporary
+    local cases = {
+        { 'test/noent.txt', 'r', errno.ENOENT },
+        { 'test/', 'r', errno.EISDIR },
+        { fileno(source), 'hello', errno.EINVAL },
+    }
+
+    _G.io.tmpfile = function()
+        temporary = assert(tmpfile())
+        return temporary
+    end
+    package.loaded['io.fopen'] = nil
+    local ok, err = pcall(function()
+        local open = require('io.fopen')
+        for _, case in ipairs(cases) do
+            local file, open_err = open(case[1], case[2])
+            assert.is_nil(file)
+            assert.equal(open_err.type, case[3])
+            assert.equal(io.type(temporary), 'closed file')
+        end
+        assert(source:write('still open'))
+    end)
+
+    _G.io.tmpfile = tmpfile
+    package.loaded['io.fopen'] = nil
+    fopen = require('io.fopen')
+    if io.type(temporary) == 'file' then
+        assert(temporary:close())
+    end
+    assert(source:close())
+    assert(ok, err)
+end
+
+function testcase.rejects_closed_tmpfile()
+    local tmpfile = io.tmpfile
+    local closed = assert(tmpfile())
+    assert(closed:close())
+
+    local loaded = package.loaded['io.fopen']
+    _G.io.tmpfile = function()
+        return closed
+    end
+    package.loaded['io.fopen'] = nil
+    local ok, open = pcall(require, 'io.fopen')
+    _G.io.tmpfile = tmpfile
+    package.loaded['io.fopen'] = loaded
+    assert(ok, open)
+
+    local err = assert.throws(open, 'test/noent.txt')
+    assert.match(err, 'io.tmpfile returned a closed file')
+end
+
 function testcase.error_from_io_tmpfile()
     local tmpfile = io.tmpfile
 
