@@ -72,12 +72,13 @@ static inline int swap_fp(lua_State *L, FILE *fp)
 
 static int REF_IO_TMPFILE = LUA_NOREF;
 
+// Keep the pathname and mode rooted across the Lua call.
 #define MKSTEMP_LUA(L)                                                         \
     do {                                                                       \
-        lua_settop((L), 0);                                                    \
+        int nargs = lua_gettop((L));                                           \
         lauxh_pushref((L), REF_IO_TMPFILE);                                    \
         lua_call((L), 0, LUA_MULTRET);                                         \
-        if (lua_gettop((L)) != 1) {                                            \
+        if (lua_gettop((L)) != nargs + 1) {                                    \
             lua_pushnil((L));                                                  \
             lua_errno_new((L), errno, "fopen");                                \
             return 2;                                                          \
