@@ -86,6 +86,23 @@ function testcase.invalid_fd()
     assert.equal(err.type, errno.EISDIR)
 end
 
+if math.maxinteger and math.maxinteger > 4294967296 then
+    function testcase.rejects_fd_outside_int_range()
+        local source = assert(io.open('test/fopen_test.lua'))
+        local fd = fileno(source)
+        for _, value in ipairs({ fd + 4294967296, fd - 4294967296 }) do
+            local f, err = fopen(value)
+            if f then
+                assert(f:close())
+            end
+            assert.is_nil(f)
+            assert.equal(err.type, errno.EBADF)
+        end
+        assert.equal(source:read(5), 'local')
+        assert(source:close())
+    end
+end
+
 function testcase.invalid_pathname()
     -- test that return error if pathname points to directory
     local f, err = fopen('test/')

@@ -35,6 +35,7 @@
 static inline FILE *fd2fp(int fd, const char *mode)
 {
     FILE *fp = NULL;
+    int err  = 0;
 
     // duplicate a fd
     if ((fd = dup(fd)) == -1) {
@@ -42,7 +43,7 @@ static inline FILE *fd2fp(int fd, const char *mode)
     } else if ((fp = fdopen(fd, mode))) {
         return fp;
     }
-    const int err = errno;
+    err = errno;
     close(fd);
     errno = err;
 
@@ -89,11 +90,14 @@ typedef FILE *file_handle_t;
 
 static inline file_handle_t *new_file_handle(lua_State *L)
 {
-    const int nargs = lua_gettop(L);
+    const int nargs     = lua_gettop(L);
+    file_handle_t *file = NULL;
+    int err             = 0;
+
     // Keep the pathname and mode rooted across the Lua call.
     lua_pushvalue(L, lua_upvalueindex(1));
     lua_call(L, 0, LUA_MULTRET);
-    int err = errno;
+    err = errno;
     if (lua_gettop(L) != nargs + 1) {
         if (lua_type(L, nargs + 3) == LUA_TNUMBER) {
             lua_Number code = lua_tonumber(L, nargs + 3);
@@ -104,7 +108,7 @@ static inline file_handle_t *new_file_handle(lua_State *L)
         errno = err;
         return NULL;
     }
-    file_handle_t *file = luaL_checkudata(L, -1, LUA_FILEHANDLE);
+    file = luaL_checkudata(L, -1, LUA_FILEHANDLE);
     if (!*file) {
         luaL_error(L, "io.tmpfile returned a closed file");
     }
@@ -141,13 +145,19 @@ static inline int isfile(int fd)
 
 static int fdopen_lua(lua_State *L)
 {
-    int fd           = lauxh_checkinteger(L, 1);
-    const char *mode = lauxh_optstring(L, 2, "r");
+    const lua_Integer value = lauxh_checkinteger(L, 1);
+    const char *mode        = lauxh_optstring(L, 2, "r");
+    int fd                  = -1;
+    file_handle_t *file     = NULL;
 
+    if (value < 0 || value > INT_MAX) {
+        return open_error(L, EBADF);
+    }
+    fd = (int)value;
     if (!isfile(fd)) {
         return open_error(L, errno);
     }
-    file_handle_t *file = new_file_handle(L);
+    file = new_file_handle(L);
     if (!file) {
         return open_error(L, errno);
     }
@@ -159,12 +169,13 @@ static int fopen_lua(lua_State *L)
     if (lua_type(L, 1) == LUA_TSTRING) {
         const char *pathname = lauxh_checkstring(L, 1);
         const char *mode     = lauxh_optstring(L, 2, "r");
+        file_handle_t *file  = new_file_handle(L);
+        FILE *fp             = NULL;
 
-        file_handle_t *file = new_file_handle(L);
         if (!file) {
             return open_error(L, errno);
         }
-        FILE *fp = fopen(pathname, mode);
+        fp = fopen(pathname, mode);
         if (fp && !isfile(fileno(fp))) {
             const int err = errno;
             fclose(fp);
