@@ -324,6 +324,33 @@ if _VERSION == 'Lua 5.1' then
         end
     end
 
+    function testcase.uses_errno_returned_by_io_tmpfile()
+        local tmpfile = io.tmpfile
+        local loaded = package.loaded['io.fopen']
+        local code
+        _G.io.tmpfile = function()
+            errno_set(errno.EIO.code)
+            return nil, 'failed', code
+        end
+        package.loaded['io.fopen'] = nil
+        local ok, open = pcall(require, 'io.fopen')
+        _G.io.tmpfile = tmpfile
+        package.loaded['io.fopen'] = loaded
+        assert(ok, open)
+
+        for _, case in ipairs({
+            { errno.EMFILE.code, errno.EMFILE },
+            { tostring(errno.EMFILE.code), errno.EIO },
+            { math.huge, errno.EIO },
+            { 1.5, errno.EIO },
+        }) do
+            code = case[1]
+            local f, err = open('test/fopen_test.lua')
+            assert.is_nil(f)
+            assert.equal(err.type, case[2])
+        end
+    end
+
     function testcase.throw_error_without_io_tmpfile()
         local tmpfile = io.tmpfile
 
