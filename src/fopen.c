@@ -27,6 +27,7 @@
 #include <lauxlib.h>
 // system
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -92,7 +93,15 @@ static inline file_handle_t *new_file_handle(lua_State *L)
     // Keep the pathname and mode rooted across the Lua call.
     lua_pushvalue(L, lua_upvalueindex(1));
     lua_call(L, 0, LUA_MULTRET);
+    int err = errno;
     if (lua_gettop(L) != nargs + 1) {
+        if (lua_type(L, nargs + 3) == LUA_TNUMBER) {
+            lua_Number code = lua_tonumber(L, nargs + 3);
+            if (code > 0 && code <= (double)INT_MAX && code == (int)code) {
+                err = (int)code;
+            }
+        }
+        errno = err;
         return NULL;
     }
     file_handle_t *file = luaL_checkudata(L, -1, LUA_FILEHANDLE);
