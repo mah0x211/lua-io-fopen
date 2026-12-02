@@ -27,6 +27,8 @@ open the lua file handle from a pathname or descriptor of the file.
 
 this function uses the `dup` system call internally to duplicate a file descriptor and create a new file handle from it.
 
+On Lua 5.2 and later, opening a file requires one free descriptor. Lua 5.1 and LuaJIT also use `io.tmpfile()` while creating the file handle.
+
 **Parameters**
 
 - `file:string|integer`: a pathname or descriptor of the file.
