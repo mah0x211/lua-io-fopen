@@ -41,32 +41,47 @@ static inline FILE *fd2fp(int fd, const char *mode)
     } else if ((fp = fdopen(fd, mode))) {
         return fp;
     }
+    const int err = errno;
     close(fd);
+    errno = err;
 
     return NULL;
 }
 
-static inline int swap_fp(lua_State *L, FILE *fp)
+static inline FILE **check_tmpfile(lua_State *L)
 {
-    if (!fp) {
-        lua_pushnil(L);
-        lua_errno_new(L, errno, "fopen");
-        return 2;
-    }
-
 #if LUA_VERSION_NUM >= 502
     luaL_Stream *stream = luaL_checkudata(L, -1, LUA_FILEHANDLE);
-    FILE *tmpfp         = stream->f;
-
-    stream->f = fp;
-    fclose(tmpfp);
-
+    if (!stream->closef || !stream->f) {
+        luaL_error(L, "io.tmpfile returned a closed file");
+    }
+    return &stream->f;
 #else
-    FILE **tmpfp = (FILE **)luaL_checkudata(L, -1, LUA_FILEHANDLE);
-    fclose(*tmpfp);
-    *tmpfp = fp;
+    FILE **tmpfp = luaL_checkudata(L, -1, LUA_FILEHANDLE);
+    if (!*tmpfp) {
+        luaL_error(L, "io.tmpfile returned a closed file");
+    }
+    return tmpfp;
 #endif
+}
 
+static inline int swap_fp(lua_State *L, FILE **tmpfp, FILE *fp)
+{
+    const int err = errno;
+    FILE *oldfp   = *tmpfp;
+    *tmpfp        = fp;
+#if LUA_VERSION_NUM >= 502
+    if (!fp) {
+        luaL_Stream *stream = lua_touserdata(L, -1);
+        stream->closef      = NULL;
+    }
+#endif
+    fclose(oldfp);
+    if (!fp) {
+        lua_pushnil(L);
+        lua_errno_new(L, err, "fopen");
+        return 2;
+    }
     return 1;
 }
 
@@ -125,7 +140,8 @@ static int fdopen_lua(lua_State *L)
         return 2;
     }
     MKSTEMP_LUA(L);
-    return swap_fp(L, fd2fp(fd, mode));
+    FILE **tmpfp = check_tmpfile(L);
+    return swap_fp(L, tmpfp, fd2fp(fd, mode));
 }
 
 static int fopen_lua(lua_State *L)
@@ -133,19 +149,17 @@ static int fopen_lua(lua_State *L)
     if (lua_type(L, 1) == LUA_TSTRING) {
         const char *pathname = lauxh_checkstring(L, 1);
         const char *mode     = lauxh_optstring(L, 2, "r");
-        FILE *fp             = NULL;
 
         MKSTEMP_LUA(L);
-        fp = fopen(pathname, mode);
-        if (fp) {
-            if (!isfile(fileno(fp))) {
-                fclose(fp);
-                lua_pushnil(L);
-                lua_errno_new(L, errno, "fopen");
-                return 2;
-            }
+        FILE **tmpfp = check_tmpfile(L);
+        FILE *fp     = fopen(pathname, mode);
+        if (fp && !isfile(fileno(fp))) {
+            const int err = errno;
+            fclose(fp);
+            errno = err;
+            fp    = NULL;
         }
-        return swap_fp(L, fp);
+        return swap_fp(L, tmpfp, fp);
     }
     return fdopen_lua(L);
 }
