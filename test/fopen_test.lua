@@ -86,6 +86,23 @@ function testcase.invalid_fd()
     assert.equal(err.type, errno.EISDIR)
 end
 
+if math.maxinteger and math.maxinteger > 4294967296 then
+    function testcase.rejects_fd_outside_int_range()
+        local source = assert(io.open('test/fopen_test.lua'))
+        local fd = fileno(source)
+        for _, value in ipairs({ fd + 4294967296, fd - 4294967296 }) do
+            local f, err = fopen(value)
+            if f then
+                assert(f:close())
+            end
+            assert.is_nil(f)
+            assert.equal(err.type, errno.EBADF)
+        end
+        assert.equal(source:read(5), 'local')
+        assert(source:close())
+    end
+end
+
 function testcase.invalid_pathname()
     -- test that return error if pathname points to directory
     local f, err = fopen('test/')
@@ -103,6 +120,36 @@ function testcase.invalid_mode()
     local f, err = fopen(1, 'hello')
     assert.is_nil(f)
     assert.equal(err.type, errno.EINVAL)
+end
+
+function testcase.rejects_nul_in_path_and_mode()
+    local path = os.tmpname()
+    local source = assert(io.open(path, 'w+'))
+    assert(source:write('preserved'))
+    assert(source:flush())
+    local cases = {
+        { path .. '\0ignored', 'w' },
+        { path, 'w\0ignored' },
+        { fileno(source), 'w\0ignored' },
+    }
+
+    local ok, failure = pcall(function()
+        for _, case in ipairs(cases) do
+            local f, err = fopen(case[1], case[2])
+            if f then
+                assert(f:close())
+            end
+            local check = assert(io.open(path))
+            local contents = check:read('*a')
+            assert(check:close())
+            assert.equal(contents, 'preserved')
+            assert.is_nil(f)
+            assert.equal(err.type, errno.EINVAL)
+        end
+    end)
+    assert(source:close())
+    assert(os.remove(path))
+    assert(ok, failure)
 end
 
 function testcase.gc_closes_files_opened_from_path_and_fd()
