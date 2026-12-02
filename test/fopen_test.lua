@@ -140,6 +140,41 @@ function testcase.keeps_arguments_alive_during_tmpfile()
     end
 end
 
+function testcase.reload_preserves_tmpfile_for_existing_functions()
+    local tmpfile = io.tmpfile
+    local src = assert(tmpfile())
+    local fd = fileno(src)
+    local calls = {}
+
+    local function reload(factory)
+        _G.io.tmpfile = factory
+        package.loaded['io.fopen'] = nil
+        return require('io.fopen')
+    end
+
+    local ok, err = pcall(function()
+        local first = reload(function()
+            calls[#calls + 1] = 'first'
+            return tmpfile()
+        end)
+        local second = reload(function()
+            calls[#calls + 1] = 'second'
+            return tmpfile()
+        end)
+        assert(assert(first(fd)):close())
+        assert(assert(second(fd)):close())
+
+        assert.throws(reload, nil)
+        assert(assert(first(fd)):close())
+        assert(assert(second(fd)):close())
+    end)
+
+    fopen = reload(tmpfile)
+    assert(src:close())
+    assert(ok, err)
+    assert.equal(table.concat(calls, ','), 'first,second,first,second')
+end
+
 function testcase.error_from_io_tmpfile()
     local tmpfile = io.tmpfile
 
