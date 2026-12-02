@@ -122,6 +122,36 @@ function testcase.invalid_mode()
     assert.equal(err.type, errno.EINVAL)
 end
 
+function testcase.rejects_nul_in_path_and_mode()
+    local path = os.tmpname()
+    local source = assert(io.open(path, 'w+'))
+    assert(source:write('preserved'))
+    assert(source:flush())
+    local cases = {
+        { path .. '\0ignored', 'w' },
+        { path, 'w\0ignored' },
+        { fileno(source), 'w\0ignored' },
+    }
+
+    local ok, failure = pcall(function()
+        for _, case in ipairs(cases) do
+            local f, err = fopen(case[1], case[2])
+            if f then
+                assert(f:close())
+            end
+            local check = assert(io.open(path))
+            local contents = check:read('*a')
+            assert(check:close())
+            assert.equal(contents, 'preserved')
+            assert.is_nil(f)
+            assert.equal(err.type, errno.EINVAL)
+        end
+    end)
+    assert(source:close())
+    assert(os.remove(path))
+    assert(ok, failure)
+end
+
 function testcase.gc_closes_files_opened_from_path_and_fd()
     local path = 'test/fopen_test.lua'
     local source = assert(io.open(path))

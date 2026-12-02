@@ -29,6 +29,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -145,13 +146,17 @@ static inline int isfile(int fd)
 
 static int fdopen_lua(lua_State *L)
 {
+    size_t mode_len         = 0;
     const lua_Integer value = lauxh_checkinteger(L, 1);
-    const char *mode        = lauxh_optstring(L, 2, "r");
+    const char *mode        = lauxh_optlstring(L, 2, "r", &mode_len);
     int fd                  = -1;
     file_handle_t *file     = NULL;
 
     if (value < 0 || value > INT_MAX) {
         return open_error(L, EBADF);
+    }
+    if (memchr(mode, '\0', mode_len)) {
+        return open_error(L, EINVAL);
     }
     fd = (int)value;
     if (!isfile(fd)) {
@@ -167,22 +172,29 @@ static int fdopen_lua(lua_State *L)
 static int fopen_lua(lua_State *L)
 {
     if (lua_type(L, 1) == LUA_TSTRING) {
-        const char *pathname = lauxh_checkstring(L, 1);
-        const char *mode     = lauxh_optstring(L, 2, "r");
-        file_handle_t *file  = new_file_handle(L);
-        FILE *fp             = NULL;
+        size_t path_len      = 0;
+        size_t mode_len      = 0;
+        const char *pathname = lauxh_checklstring(L, 1, &path_len);
+        const char *mode     = lauxh_optlstring(L, 2, "r", &mode_len);
 
-        if (!file) {
-            return open_error(L, errno);
+        if (!memchr(pathname, '\0', path_len) &&
+            !memchr(mode, '\0', mode_len)) {
+            file_handle_t *file = new_file_handle(L);
+            FILE *fp            = NULL;
+
+            if (!file) {
+                return open_error(L, errno);
+            }
+            fp = fopen(pathname, mode);
+            if (fp && !isfile(fileno(fp))) {
+                const int err = errno;
+                fclose(fp);
+                errno = err;
+                fp    = NULL;
+            }
+            return open_result(L, file, fp);
         }
-        fp = fopen(pathname, mode);
-        if (fp && !isfile(fileno(fp))) {
-            const int err = errno;
-            fclose(fp);
-            errno = err;
-            fp    = NULL;
-        }
-        return open_result(L, file, fp);
+        return open_error(L, EINVAL);
     }
     return fdopen_lua(L);
 }
