@@ -120,32 +120,14 @@ static inline int open_result(lua_State *L, file_handle_t *file, FILE *fp)
 static inline int isfile(int fd)
 {
     struct stat buf = {0};
-    switch (fd) {
-    case STDIN_FILENO:
-    case STDERR_FILENO:
-    case STDOUT_FILENO:
-        return 1;
-
-    default:
-        if (fstat(fd, &buf) == -1) {
-            // got error
-            return 0;
-        }
-        switch (buf.st_mode & S_IFMT) {
-        case S_IFDIR: // directory
-            errno = EISDIR;
-            return 0;
-
-        case S_IFREG:  // file
-        case S_IFCHR:  // character device
-        case S_IFBLK:  // block device
-        case S_IFSOCK: // socket
-        case S_IFIFO:  // fifo
-        // case S_IFLNK:  // NOTE:  cannot open a descriptor from symbolic link
-        default:
-            return 1;
-        }
+    if (fstat(fd, &buf) == -1) {
+        return 0;
     }
+    if (S_ISDIR(buf.st_mode)) {
+        errno = EISDIR;
+        return 0;
+    }
+    return 1;
 }
 
 static int fdopen_lua(lua_State *L)
