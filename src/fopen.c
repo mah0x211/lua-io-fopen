@@ -70,13 +70,11 @@ static inline int swap_fp(lua_State *L, FILE *fp)
     return 1;
 }
 
-static int REF_IO_TMPFILE = LUA_NOREF;
-
 // Keep the pathname and mode rooted across the Lua call.
 #define MKSTEMP_LUA(L)                                                         \
     do {                                                                       \
         int nargs = lua_gettop((L));                                           \
-        lauxh_pushref((L), REF_IO_TMPFILE);                                    \
+        lua_pushvalue((L), lua_upvalueindex(1));                               \
         lua_call((L), 0, LUA_MULTRET);                                         \
         if (lua_gettop((L)) != nargs + 1) {                                    \
             lua_pushnil((L));                                                  \
@@ -156,19 +154,14 @@ LUALIB_API int luaopen_io_fopen(lua_State *L)
 {
     lua_errno_loadlib(L);
 
-    REF_IO_TMPFILE = LUA_NOREF;
     lauxh_getglobal(L, "io");
     if (lua_istable(L, -1)) {
         lua_pushliteral(L, "tmpfile");
         lua_rawget(L, -2);
         if (lua_isfunction(L, -1)) {
-            REF_IO_TMPFILE = lauxh_ref(L);
+            lua_pushcclosure(L, fopen_lua, 1);
+            return 1;
         }
     }
-    if (REF_IO_TMPFILE == LUA_NOREF) {
-        return luaL_error(L, "\"io.tmpfile\" function not found");
-    }
-
-    lua_pushcfunction(L, fopen_lua);
-    return 1;
+    return luaL_error(L, "\"io.tmpfile\" function not found");
 }
