@@ -105,6 +105,41 @@ function testcase.invalid_mode()
     assert.equal(err.type, errno.EINVAL)
 end
 
+function testcase.keeps_arguments_alive_during_tmpfile()
+    local tmpfile = io.tmpfile
+    local path = os.tmpname()
+    local source = assert(io.open(path, 'w+'))
+    local inputs = { path, fileno(source) }
+    local seen = {}
+
+    _G.io.tmpfile = function()
+        -- Check the C caller's roots without depending on when GC runs.
+        local _, input = debug.getlocal(2, 1)
+        local _, mode = debug.getlocal(2, 2)
+        seen[#seen + 1] = { input, mode }
+        return tmpfile()
+    end
+    package.loaded['io.fopen'] = nil
+    local ok, err = pcall(function()
+        local open = require('io.fopen')
+        for _, input in ipairs(inputs) do
+            local file = assert(open(input, 'r'))
+            assert(file:close())
+        end
+    end)
+
+    _G.io.tmpfile = tmpfile
+    package.loaded['io.fopen'] = nil
+    fopen = require('io.fopen')
+    assert(source:close())
+    assert(os.remove(path))
+    assert(ok, err)
+    for i, input in ipairs(inputs) do
+        assert.equal(seen[i][1], input)
+        assert.equal(seen[i][2], 'r')
+    end
+end
+
 function testcase.error_from_io_tmpfile()
     local tmpfile = io.tmpfile
 
